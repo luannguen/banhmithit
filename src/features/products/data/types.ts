@@ -4,6 +4,8 @@ export interface ProductDTO {
   description: string;
   price: number;
   image: string;
+  /** Optional path to a .glb 3D model file (served from /public) */
+  modelUrl?: string;
   tags: string[];
 }
 

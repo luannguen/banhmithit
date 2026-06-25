@@ -1,12 +1,50 @@
-import { useState, useRef, useCallback } from "react";
-import { Canvas } from "@react-three/fiber";
-import { Image, Stars, Float, PerspectiveCamera, Environment } from "@react-three/drei";
+import { useState, useRef, useCallback, useMemo } from "react";
+import { Canvas, useFrame } from "@react-three/fiber";
+import { Image, Stars, Float, PerspectiveCamera, Environment, useGLTF, Center } from "@react-three/drei";
 import { EffectComposer, Bloom, Vignette } from "@react-three/postprocessing";
 import { motion, AnimatePresence } from "framer-motion";
 import { useDrag } from "@use-gesture/react";
 import { useProducts } from "../../features/products/hooks/useProducts";
 import type { ProductDTO } from "../../features/products/data/types";
 import { useSpring, animated } from "@react-spring/three";
+import * as THREE from "three";
+
+// ── 3D GLB Model Renderer ─────────────────────────────────────────────────────
+interface ProductModel3DProps {
+  modelUrl: string;
+  isActive: boolean;
+}
+
+const ProductModel3D = ({ modelUrl, isActive }: ProductModel3DProps) => {
+  const { scene } = useGLTF(modelUrl);
+  const groupRef = useRef<THREE.Group>(null);
+
+  // Clone scene so each instance is independent
+  const clonedScene = useMemo(() => scene.clone(true), [scene]);
+
+  // Auto-compute bounding box and normalize scale to fit ~2 units
+  const normalizedScale = useMemo(() => {
+    const box = new THREE.Box3().setFromObject(clonedScene);
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z);
+    return maxDim > 0 ? 2.0 / maxDim : 1;
+  }, [clonedScene]);
+
+  // Auto-rotate when active
+  useFrame((_, delta) => {
+    if (groupRef.current && isActive) {
+      groupRef.current.rotation.y += delta * 0.5;
+    }
+  });
+
+  return (
+    <Center>
+      <group ref={groupRef} scale={normalizedScale}>
+        <primitive object={clonedScene} />
+      </group>
+    </Center>
+  );
+};
 
 // ── Card Item in the 3D Carousel ──────────────────────────────────────────────
 interface CardProps {
@@ -54,42 +92,77 @@ const BanhMiCard = ({ product, index, activeIndex, onClick }: CardProps) => {
         rotationIntensity={isActive ? 0.05 : 0}
         floatIntensity={isActive ? 0.3 : 0}
       >
-        {/* Main Image Panel */}
-        <Image
-          url={product.image}
-          transparent
-          opacity={targetOpacity}
-          scale={[3.2, 2.1]}
-          position={[0, 0.2, 0]}
-          toneMapped={false}
-          // @ts-ignore
-          radius={0.06}
-        />
+        {/* 3D Model or 2D Image */}
+        {product.modelUrl ? (
+          <group position={[0, 0.2, 0]}>
+            <ProductModel3D modelUrl={product.modelUrl} isActive={isActive} />
 
-        {/* Backing card / glass panel */}
-        <mesh position={[0, 0.2, -0.05]}>
-          <planeGeometry args={[3.35, 2.25]} />
-          <meshStandardMaterial
-            color="#0a0a0a"
-            transparent
-            opacity={isActive ? 0.7 : 0.4}
-            roughness={0.3}
-            metalness={0.6}
-          />
-        </mesh>
+            {/* Circular platform under the 3D model */}
+            <mesh position={[0, -1.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <circleGeometry args={[1.5, 64]} />
+              <meshStandardMaterial
+                color="#0e0e0e"
+                transparent
+                opacity={isActive ? 0.8 : 0.4}
+                roughness={0.2}
+                metalness={0.8}
+              />
+            </mesh>
 
-        {/* Active glow border */}
-        {isActive && (
-          <mesh position={[0, 0.2, -0.06]}>
-            <planeGeometry args={[3.5, 2.4]} />
-            <meshStandardMaterial
-              color="#f97316"
+            {/* Glowing ring around platform */}
+            {isActive && (
+              <mesh position={[0, -1.09, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry args={[1.45, 1.55, 64]} />
+                <meshStandardMaterial
+                  color="#f97316"
+                  transparent
+                  opacity={0.6}
+                  emissive="#f97316"
+                  emissiveIntensity={1.5}
+                />
+              </mesh>
+            )}
+          </group>
+        ) : (
+          <>
+            {/* Main Image Panel */}
+            <Image
+              url={product.image}
               transparent
-              opacity={0.15}
-              emissive="#f97316"
-              emissiveIntensity={0.3}
+              opacity={targetOpacity}
+              scale={[3.2, 2.1]}
+              position={[0, 0.2, 0]}
+              toneMapped={false}
+              // @ts-ignore
+              radius={0.06}
             />
-          </mesh>
+
+            {/* Backing card / glass panel */}
+            <mesh position={[0, 0.2, -0.05]}>
+              <planeGeometry args={[3.35, 2.25]} />
+              <meshStandardMaterial
+                color="#0a0a0a"
+                transparent
+                opacity={isActive ? 0.7 : 0.4}
+                roughness={0.3}
+                metalness={0.6}
+              />
+            </mesh>
+
+            {/* Active glow border */}
+            {isActive && (
+              <mesh position={[0, 0.2, -0.06]}>
+                <planeGeometry args={[3.5, 2.4]} />
+                <meshStandardMaterial
+                  color="#f97316"
+                  transparent
+                  opacity={0.15}
+                  emissive="#f97316"
+                  emissiveIntensity={0.3}
+                />
+              </mesh>
+            )}
+          </>
         )}
       </Float>
     </animated.group>
